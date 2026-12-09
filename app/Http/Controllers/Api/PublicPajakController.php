@@ -176,23 +176,43 @@ class PublicPajakController extends Controller
         $desaId = (int) ($request->query('desa_id', self::DEFAULT_DESA_ID));
 
         $cleanDigits = preg_replace('/[^0-9]/', '', $nopInput);
-        if ($cleanDigits === '' || strlen($cleanDigits) < 10) {
+        if ($cleanDigits === '' || strlen($cleanDigits) < 4) {
             return response()->json([
                 'success' => false,
                 'found' => false,
-                'message' => 'Masukkan nomor NOP yang valid (minimal 10 digit angka).',
+                'message' => 'Masukkan nomor NOP yang valid (contoh: 018.0114 atau 18 digit NOP lengkap).',
             ], 422);
         }
 
-        $formattedNop = strlen($cleanDigits) === 18
-            ? substr($cleanDigits, 0, 2) . '.' .
-              substr($cleanDigits, 2, 2) . '.' .
-              substr($cleanDigits, 4, 3) . '.' .
-              substr($cleanDigits, 7, 3) . '.' .
-              substr($cleanDigits, 10, 3) . '-' .
-              substr($cleanDigits, 13, 4) . '.' .
-              substr($cleanDigits, 17, 1)
-            : $nopInput;
+        $candidates = [$nopInput, $cleanDigits];
+
+        if (preg_match('/^(\d{1,3})[.\-\s](\d{1,4})(?:[.\-\s]\d)?$/', $nopInput, $m)) {
+            $candidates[] = str_pad($m[1], 3, '0', STR_PAD_LEFT) . '.' . str_pad($m[2], 4, '0', STR_PAD_LEFT);
+        } elseif (strlen($cleanDigits) < 7) {
+            return response()->json([
+                'success' => false,
+                'found' => false,
+                'message' => 'Masukkan nomor NOP yang valid (contoh: 018.0114 atau 18 digit NOP lengkap).',
+            ], 422);
+        }
+
+        if (strlen($cleanDigits) === 7 || strlen($cleanDigits) === 8) {
+            $candidates[] = substr($cleanDigits, 0, 3) . '.' . substr($cleanDigits, 3, 4);
+        }
+
+        if (strlen($cleanDigits) === 18) {
+            $candidates[] = substr($cleanDigits, 0, 2) . '.' .
+                substr($cleanDigits, 2, 2) . '.' .
+                substr($cleanDigits, 4, 3) . '.' .
+                substr($cleanDigits, 7, 3) . '.' .
+                substr($cleanDigits, 10, 3) . '-' .
+                substr($cleanDigits, 13, 4) . '.' .
+                substr($cleanDigits, 17, 1);
+            $candidates[] = substr($cleanDigits, 10, 3) . '.' . substr($cleanDigits, 13, 4);
+            $candidates[] = substr($cleanDigits, 10, 7);
+        }
+
+        $uniqueCandidates = array_values(array_unique(array_filter($candidates)));
 
         $row = DhkpRow::withoutGlobalScope(TenantScope::class)
             ->select([
@@ -209,18 +229,14 @@ class PublicPajakController extends Controller
             ])
             ->where('desa_id', $desaId)
             ->where('tahun', $tahun)
-            ->where(function ($q) use ($nopInput, $cleanDigits, $formattedNop) {
-                $q->where('nop', $nopInput)
-                  ->orWhere('nop', $cleanDigits)
-                  ->orWhere('nop', $formattedNop);
-            })
+            ->whereIn('nop', $uniqueCandidates)
             ->first();
 
         if (!$row) {
             return response()->json([
                 'success' => true,
                 'found' => false,
-                'message' => "Data SPPT dengan NOP {$formattedNop} untuk tahun {$tahun} tidak ditemukan.",
+                'message' => "Data SPPT dengan NOP {$nopInput} untuk tahun {$tahun} tidak ditemukan.",
             ]);
         }
 
