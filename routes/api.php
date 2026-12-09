@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\DesaController;
 use App\Http\Controllers\Api\DhkpController;
 use App\Http\Controllers\Api\DusunController;
 use App\Http\Controllers\Api\KolektorTargetController;
+use App\Http\Controllers\Api\PublicPajakController;
 use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\SetoranKecamatanController;
 use App\Http\Controllers\Api\SettingController;
@@ -33,6 +34,12 @@ Route::prefix('v1')->group(function () {
             'service' => 'SIPABAR (Sistem Informasi Pajak Barudua) API',
             'timestamp' => now()->toIso8601String(),
         ]);
+    });
+
+    // Public Transparency PBB-P2 Routes (Rate Limited)
+    Route::prefix('public/pajak')->middleware('throttle:60,1')->group(function () {
+        Route::get('/summary', [PublicPajakController::class, 'summary']);
+        Route::get('/dhkp', [PublicPajakController::class, 'index']);
     });
 
     Route::middleware('auth:sanctum')->group(function () {
