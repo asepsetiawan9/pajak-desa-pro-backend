@@ -40,6 +40,7 @@ Route::prefix('v1')->group(function () {
     Route::prefix('public/pajak')->middleware('throttle:60,1')->group(function () {
         Route::get('/summary', [PublicPajakController::class, 'summary']);
         Route::get('/dhkp', [PublicPajakController::class, 'index']);
+        Route::get('/cek-nop', [PublicPajakController::class, 'cekNop']);
     });
 
     Route::middleware('auth:sanctum')->group(function () {

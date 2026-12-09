@@ -132,6 +132,71 @@ class PublicPajakController extends Controller
         $query = DhkpRow::withoutGlobalScope(TenantScope::class)
             ->select([
                 'id',
+                'nama_wp',
+                'dusun',
+                'ketetapan_pbb',
+                'status_bayar',
+                'tahun',
+            ])
+            ->where('desa_id', $desaId)
+            ->where('tahun', $tahun)
+            ->where('status_bayar', 'BELUM_BAYAR');
+
+        $dusun = $request->query('dusun');
+        if (!empty($dusun) && strtoupper($dusun) !== 'ALL') {
+            $query->where('dusun', $dusun);
+        }
+
+        $search = trim((string) $request->query('search', ''));
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('nama_wp', 'like', "%{$search}%")
+                  ->orWhere('dusun', 'like', "%{$search}%");
+            });
+        }
+
+        $paginated = $query->orderBy('ketetapan_pbb', 'desc')->paginate($perPage);
+
+        return response()->json([
+            'success' => true,
+            'data' => $paginated->items(),
+            'meta' => [
+                'current_page' => $paginated->currentPage(),
+                'last_page' => $paginated->lastPage(),
+                'per_page' => $paginated->perPage(),
+                'total' => $paginated->total(),
+            ],
+        ]);
+    }
+
+    public function cekNop(Request $request): JsonResponse
+    {
+        $nopInput = trim((string) $request->query('nop', ''));
+        $tahun = (int) ($request->query('tahun', date('Y')));
+        $desaId = (int) ($request->query('desa_id', self::DEFAULT_DESA_ID));
+
+        $cleanDigits = preg_replace('/[^0-9]/', '', $nopInput);
+        if ($cleanDigits === '' || strlen($cleanDigits) < 10) {
+            return response()->json([
+                'success' => false,
+                'found' => false,
+                'message' => 'Masukkan nomor NOP yang valid (minimal 10 digit angka).',
+            ], 422);
+        }
+
+        $formattedNop = strlen($cleanDigits) === 18
+            ? substr($cleanDigits, 0, 2) . '.' .
+              substr($cleanDigits, 2, 2) . '.' .
+              substr($cleanDigits, 4, 3) . '.' .
+              substr($cleanDigits, 7, 3) . '.' .
+              substr($cleanDigits, 10, 3) . '-' .
+              substr($cleanDigits, 13, 4) . '.' .
+              substr($cleanDigits, 17, 1)
+            : $nopInput;
+
+        $row = DhkpRow::withoutGlobalScope(TenantScope::class)
+            ->select([
+                'id',
                 'nop',
                 'nama_wp',
                 'dusun',
@@ -143,38 +208,35 @@ class PublicPajakController extends Controller
                 'tahun',
             ])
             ->where('desa_id', $desaId)
-            ->where('tahun', $tahun);
+            ->where('tahun', $tahun)
+            ->where(function ($q) use ($nopInput, $cleanDigits, $formattedNop) {
+                $q->where('nop', $nopInput)
+                  ->orWhere('nop', $cleanDigits)
+                  ->orWhere('nop', $formattedNop);
+            })
+            ->first();
 
-        $dusun = $request->query('dusun');
-        if (!empty($dusun) && strtoupper($dusun) !== 'ALL') {
-            $query->where('dusun', $dusun);
+        if (!$row) {
+            return response()->json([
+                'success' => true,
+                'found' => false,
+                'message' => "Data SPPT dengan NOP {$formattedNop} untuk tahun {$tahun} tidak ditemukan.",
+            ]);
         }
-
-        $statusBayar = $request->query('status_bayar');
-        if (!empty($statusBayar) && strtoupper($statusBayar) !== 'ALL') {
-            $query->where('status_bayar', strtoupper($statusBayar));
-        }
-
-        $search = trim((string) $request->query('search', ''));
-        if ($search !== '') {
-            $query->where(function ($q) use ($search) {
-                $q->where('nop', 'like', "%{$search}%")
-                  ->orWhere('nama_wp', 'like', "%{$search}%")
-                  ->orWhere('alamat_op', 'like', "%{$search}%")
-                  ->orWhere('blok', 'like', "%{$search}%");
-            });
-        }
-
-        $paginated = $query->orderBy('id', 'asc')->paginate($perPage);
 
         return response()->json([
             'success' => true,
-            'data' => $paginated->items(),
-            'meta' => [
-                'current_page' => $paginated->currentPage(),
-                'last_page' => $paginated->lastPage(),
-                'per_page' => $paginated->perPage(),
-                'total' => $paginated->total(),
+            'found' => true,
+            'data' => [
+                'nop' => $row->nop,
+                'nama_wp' => $row->nama_wp,
+                'dusun' => $row->dusun,
+                'blok' => $row->blok,
+                'alamat_op' => $row->alamat_op,
+                'ketetapan_pbb' => $row->ketetapan_pbb,
+                'status_bayar' => $row->status_bayar,
+                'tanggal_bayar' => $row->tanggal_bayar,
+                'tahun' => $row->tahun,
             ],
         ]);
     }
