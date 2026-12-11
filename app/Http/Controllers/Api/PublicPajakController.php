@@ -36,22 +36,6 @@ class PublicPajakController extends Controller
         $spptLunas = (clone $filteredQuery)->where('status_bayar', 'LUNAS')->count();
         $spptBelum = $totalSppt - $spptLunas;
 
-        // Hitung target pajak dari tabel dusun_targets (fallback ke total_ketetapan jika belum diset)
-        $targetQuery = DusunTarget::withoutGlobalScope(TenantScope::class)
-            ->where('desa_id', $desaId)
-            ->where('tahun', $tahun);
-
-        if (!empty($dusunFilter) && strtoupper($dusunFilter) !== 'ALL') {
-            $targetQuery->where('nama_dusun', $dusunFilter);
-        }
-
-        $targetSum = (int) $targetQuery->sum('target_pbb');
-        $targetPajak = $targetSum > 0 ? $targetSum : $totalKetetapan;
-
-        $persentase = $targetPajak > 0
-            ? round(($penerimaan / $targetPajak) * 100, 2)
-            : 0.0;
-
         // Rekap per Dusun
         $dusuns = (clone $baseQuery)
             ->whereNotNull('dusun')
@@ -91,6 +75,20 @@ class PublicPajakController extends Controller
                 'persentase' => $dusunTarget > 0 ? round(($dusunRealisasi / $dusunTarget) * 100, 2) : 0.0,
             ];
         }
+
+        // Hitung target pajak konsisten dengan dusun aktif (fallback ke total_ketetapan jika dusun_targets belum sesuai)
+        if (!empty($dusunFilter) && strtoupper($dusunFilter) !== 'ALL') {
+            $matchedDusun = collect($byDusun)->firstWhere('dusun', $dusunFilter);
+            $targetPajak = $matchedDusun ? (int) $matchedDusun['target'] : $totalKetetapan;
+        } else {
+            $targetPajak = !empty($byDusun)
+                ? (int) array_sum(array_column($byDusun, 'target'))
+                : $totalKetetapan;
+        }
+
+        $persentase = $targetPajak > 0
+            ? round(($penerimaan / $targetPajak) * 100, 2)
+            : 0.0;
 
         $availableYears = DhkpRow::withoutGlobalScope(TenantScope::class)
             ->where('desa_id', $desaId)
